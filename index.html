@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>마르코프 체인 시뮬레이터</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for graph rendering -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Google Fonts: Pretendard -->
+    <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Pretendard', sans-serif;
+            background-color: #f3f4f6;
+            color: #1f2937;
+        }
+        .matrix-input {
+            width: 60px;
+            height: 40px;
+            text-align: center;
+            border: 1px solid #d1d5db;
+            border-radius: 0.375rem;
+            font-size: 1rem;
+            transition: all 0.2s;
+        }
+        .matrix-input:focus {
+            outline: none;
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
+        }
+        .matrix-bracket {
+            display: flex;
+            align-items: center;
+            position: relative;
+            padding: 0 10px;
+        }
+        .matrix-bracket::before, .matrix-bracket::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 10px;
+            border: 2px solid #374151;
+        }
+        .matrix-bracket::before {
+            left: 0;
+            border-right: none;
+        }
+        .matrix-bracket::after {
+            right: 0;
+            border-left: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8 flex justify-center">
+
+    <div class="max-w-5xl w-full bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col md:flex-row">
+        
+        <!-- Left Panel: Inputs -->
+        <div class="w-full md:w-5/12 bg-gray-50 p-6 border-r border-gray-200">
+            <h1 class="text-2xl font-bold text-gray-800 mb-2">🎲 마르코프 체인 시뮬레이터</h1>
+            <p class="text-sm text-gray-500 mb-6">초기 상태와 전이 확률 행렬을 입력하여 미래의 변화를 예측해 보세요.</p>
+
+            <!-- Size Selector -->
+            <div class="mb-6">
+                <label class="block text-sm font-semibold text-gray-700 mb-2">행렬 크기 설정</label>
+                <div class="flex gap-4">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="matrixSize" value="2" checked class="w-4 h-4 text-blue-600 focus:ring-blue-500">
+                        <span>2 × 2 모델</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="matrixSize" value="3" class="w-4 h-4 text-blue-600 focus:ring-blue-500">
+                        <span>3 × 3 모델</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Initial State Matrix X0 -->
+            <div class="mb-6">
+                <div class="flex justify-between items-end mb-2">
+                    <label class="block text-sm font-semibold text-gray-700">초기 상태 행렬 <span class="italic text-gray-500">X₀</span></label>
+                    <span class="text-xs text-red-500 hidden" id="err-x0">합이 1이 아닙니다!</span>
+                </div>
+                <div class="flex items-center justify-center bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+                    <span class="mr-3 font-semibold text-gray-600">X₀ = </span>
+                    <div class="matrix-bracket flex gap-2" id="x0-container">
+                        <!-- Inputs injected by JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Transition Matrix P -->
+            <div class="mb-8">
+                <div class="flex justify-between items-end mb-2">
+                    <label class="block text-sm font-semibold text-gray-700">전이 확률 행렬 <span class="italic text-gray-500">P</span></label>
+                    <span class="text-xs text-red-500 hidden" id="err-p">각 행의 합이 1이 아닙니다!</span>
+                </div>
+                <div class="flex items-center justify-center bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+                    <span class="mr-3 font-semibold text-gray-600">P = </span>
+                    <div class="matrix-bracket flex flex-col gap-2" id="p-container">
+                        <!-- Inputs injected by JS -->
+                    </div>
+                </div>
+                <p class="text-xs text-gray-400 mt-2 text-center">* P의 각 행(가로줄)의 합은 1이어야 합니다.</p>
+            </div>
+
+            <!-- Run Button -->
+            <button id="run-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-xl shadow-md transition transform hover:-translate-y-0.5 focus:outline-none focus:ring-4 focus:ring-blue-300">
+                시뮬레이션 실행하기 🚀
+            </button>
+        </div>
+
+        <!-- Right Panel: Results -->
+        <div class="w-full md:w-7/12 p-6 flex flex-col">
+            <h2 class="text-lg font-bold text-gray-800 mb-4 border-b pb-2 border-gray-200">📈 상태 수렴 그래프</h2>
+            
+            <!-- Chart Canvas -->
+            <div class="flex-grow relative bg-white border border-gray-100 rounded-xl shadow-inner p-4 mb-6 min-h-[300px]">
+                <canvas id="markovChart"></canvas>
+            </div>
+
+            <!-- Numerical Results -->
+            <h2 class="text-lg font-bold text-gray-800 mb-4 border-b pb-2 border-gray-200">📊 시점별 상태 행렬 (Xₙ = Xₙ₋₁P)</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <!-- t=1 -->
+                <div class="bg-blue-50 border border-blue-100 p-4 rounded-xl">
+                    <div class="text-sm font-semibold text-blue-800 mb-2">1단계 뒤 (X₁)</div>
+                    <div id="res-t1" class="text-gray-700 font-mono text-sm break-all">대기중...</div>
+                </div>
+                <!-- t=2 -->
+                <div class="bg-indigo-50 border border-indigo-100 p-4 rounded-xl">
+                    <div class="text-sm font-semibold text-indigo-800 mb-2">2단계 뒤 (X₂)</div>
+                    <div id="res-t2" class="text-gray-700 font-mono text-sm break-all">대기중...</div>
+                </div>
+                <!-- t=inf -->
+                <div class="bg-purple-50 border border-purple-100 p-4 rounded-xl shadow-sm ring-1 ring-purple-200">
+                    <div class="text-sm font-semibold text-purple-800 mb-2">수렴 상태 (X_∞)</div>
+                    <div id="res-tinf" class="text-gray-900 font-mono font-bold text-sm break-all">대기중...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements
+        const sizeRadios = document.querySelectorAll('input[name="matrixSize"]');
+        const x0Container = document.getElementById('x0-container');
+        const pContainer = document.getElementById('p-container');
+        const runBtn = document.getElementById('run-btn');
+        const errX0 = document.getElementById('err-x0');
+        const errP = document.getElementById('err-p');
+        
+        const resT1 = document.getElementById('res-t1');
+        const resT2 = document.getElementById('res-t2');
+        const resTInf = document.getElementById('res-tinf');
+
+        let chartInstance = null;
+        let currentSize = 2;
+
+        // Default Presets
+        const presets = {
+            2: { x0: [0.5, 0.5], p: [[0.8, 0.2], [0.3, 0.7]] }, // iPhone vs Galaxy example
+            3: { x0: [1, 0, 0], p: [[0.6, 0.3, 0.1], [0.2, 0.5, 0.3], [0.1, 0.4, 0.5]] }
+        };
+
+        function buildMatrixInputs(size) {
+            currentSize = parseInt(size);
+            x0Container.innerHTML = '';
+            pContainer.innerHTML = '';
+
+            const preset = presets[currentSize];
+
+            // Build X0
+            for (let i = 0; i < currentSize; i++) {
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.step = '0.01';
+                input.className = 'matrix-input x0-input';
+                input.value = preset.x0[i];
+                x0Container.appendChild(input);
+            }
+
+            // Build P
+            for (let i = 0; i < currentSize; i++) {
+                const rowDiv = document.createElement('div');
+                rowDiv.className = 'flex gap-2';
+                for (let j = 0; j < currentSize; j++) {
+                    const input = document.createElement('input');
+                    input.type = 'number';
+                    input.step = '0.01';
+                    input.className = 'matrix-input p-input';
+                    input.dataset.row = i;
+                    input.dataset.col = j;
+                    input.value = preset.p[i][j];
+                    rowDiv.appendChild(input);
+                }
+                pContainer.appendChild(rowDiv);
+            }
+        }
+
+        // Initialize UI
+        sizeRadios.forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                buildMatrixInputs(e.target.value);
+            });
+        });
+        buildMatrixInputs(2);
+
+        // Vector * Matrix multiplication (1xN * NxN)
+        function multiplyVectorMatrix(vec, mat) {
+            const size = vec.length;
+            let result = new Array(size).fill(0);
+            for (let i = 0; i < size; i++) {
+                for (let j = 0; j < size; j++) {
+                    result[j] += vec[i] * mat[i][j];
+                }
+            }
+            return result;
+        }
+
+        function formatVector(vec) {
+            return '[ ' + vec.map(v => v.toFixed(4)).join(', ') + ' ]';
+        }
+
+        function validateInputs(x0, p) {
+            let isValid = true;
+            
+            // Check X0 sum
+            const x0Sum = x0.reduce((a, b) => a + b, 0);
+            if (Math.abs(x0Sum - 1.0) > 0.01) {
+                errX0.classList.remove('hidden');
+                isValid = false;
+            } else {
+                errX0.classList.add('hidden');
+            }
+
+            // Check P rows sum
+            let pValid = true;
+            for (let i = 0; i < p.length; i++) {
+                const rowSum = p[i].reduce((a, b) => a + b, 0);
+                if (Math.abs(rowSum - 1.0) > 0.01) pValid = false;
+            }
+            if (!pValid) {
+                errP.classList.remove('hidden');
+                isValid = false;
+            } else {
+                errP.classList.add('hidden');
+            }
+
+            return isValid;
+        }
+
+        function runSimulation() {
+            // Read values
+            const x0Inputs = document.querySelectorAll('.x0-input');
+            let x0 = Array.from(x0Inputs).map(inp => parseFloat(inp.value) || 0);
+
+            const pInputs = document.querySelectorAll('.p-input');
+            let p = Array.from({length: currentSize}, () => new Array(currentSize).fill(0));
+            pInputs.forEach(inp => {
+                const r = parseInt(inp.dataset.row);
+                const c = parseInt(inp.dataset.col);
+                p[r][c] = parseFloat(inp.value) || 0;
+            });
+
+            validateInputs(x0, p);
+
+            // Simulation loop (30 steps is usually enough for simple markov chains to visually converge)
+            const STEPS = 30;
+            let history = [x0];
+            let currentX = x0;
+
+            for (let i = 1; i <= STEPS; i++) {
+                currentX = multiplyVectorMatrix(currentX, p);
+                history.push(currentX);
+            }
+
+            // Update Text Results
+            resT1.textContent = formatVector(history[1]);
+            resT2.textContent = formatVector(history[2]);
+            resTInf.textContent = formatVector(history[STEPS]);
+
+            // Update Chart
+            updateChart(history);
+        }
+
+        const colors = [
+            { border: 'rgb(59, 130, 246)', bg: 'rgba(59, 130, 246, 0.1)' }, // Blue
+            { border: 'rgb(16, 185, 129)', bg: 'rgba(16, 185, 129, 0.1)' }, // Green
+            { border: 'rgb(245, 158, 11)', bg: 'rgba(245, 158, 11, 0.1)' }  // Orange
+        ];
+
+        function updateChart(history) {
+            const ctx = document.getElementById('markovChart').getContext('2d');
+            
+            const labels = history.map((_, idx) => `${idx}년`);
+            const datasets = [];
+
+            for (let i = 0; i < currentSize; i++) {
+                const data = history.map(state => state[i]);
+                datasets.push({
+                    label: `상태 ${String.fromCharCode(65 + i)}`, // A, B, C...
+                    data: data,
+                    borderColor: colors[i].border,
+                    backgroundColor: colors[i].bg,
+                    borderWidth: 2,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    fill: true,
+                    tension: 0.3
+                });
+            }
+
+            if (chartInstance) {
+                chartInstance.destroy();
+            }
+
+            chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: datasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            min: 0,
+                            max: 1,
+                            ticks: {
+                                callback: function(value) {
+                                    return (value * 100) + '%';
+                                }
+                            },
+                            title: {
+                                display: true,
+                                text: '확률 (비율)'
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: '시간 (단계)'
+                            }
+                        }
+                    },
+                    plugins: {
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return `${context.dataset.label}: ${(context.parsed.y * 100).toFixed(1)}%`;
+                                }
+                            }
+                        },
+                        legend: {
+                            position: 'top',
+                        }
+                    }
+                }
+            });
+        }
+
+        // Attach Event Listeners
+        runBtn.addEventListener('click', runSimulation);
+
+        // Initial Run
+        setTimeout(runSimulation, 500);
+
+    </script>
+</body>
+</html>
