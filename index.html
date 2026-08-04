@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>마르코프 체인 시뮬레이터 (열벡터 버전)</title>
+    <title>행렬 동역학 시뮬레이터 </title>
     <!-- Tailwind CSS for styling -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Chart.js for graph rendering -->
@@ -61,8 +61,8 @@
         
         <!-- Left Panel: Inputs -->
         <div class="w-full md:w-5/12 bg-gray-50 p-6 border-r border-gray-200 flex flex-col">
-            <h1 class="text-2xl font-bold text-gray-800 mb-2">🎲 마르코프 체인 시뮬레이터</h1>
-            <p class="text-sm text-gray-500 mb-6">초기 상태(열벡터)와 전이 확률 행렬을 입력하여 미래의 변화를 예측해 보세요.</p>
+            <h1 class="text-2xl font-bold text-gray-800 mb-2">🎲 행렬 동역학 시뮬레이터</h1>
+            <p class="text-sm text-gray-500 mb-6">초기 상태(열벡터)와 변화를 나타내는 전이 행렬을 자유롭게 입력하여 미래의 변화를 예측해 보세요.</p>
 
             <!-- Size Selector -->
             <div class="mb-6">
@@ -83,7 +83,7 @@
                 <!-- Transition Matrix P -->
                 <div class="flex flex-col items-center">
                     <div class="flex justify-between items-center w-full mb-2">
-                        <label class="block text-sm font-semibold text-gray-700">전이 확률 행렬 <span class="italic text-gray-500">P</span></label>
+                        <label class="block text-sm font-semibold text-gray-700">전이 행렬 <span class="italic text-gray-500">P</span></label>
                     </div>
                     <div class="flex items-center">
                         <div class="matrix-bracket flex flex-col gap-2" id="p-container">
@@ -106,12 +106,6 @@
                     </div>
                 </div>
             </div>
-            
-            <div class="mb-6">
-                <p class="text-xs text-red-500 hidden text-center font-bold mb-1" id="err-p">⚠️ 전이 행렬 P의 각 열(세로줄)의 합은 1이어야 합니다!</p>
-                <p class="text-xs text-red-500 hidden text-center font-bold" id="err-x0">⚠️ 초기 상태 열벡터 X₀의 합은 1이어야 합니다!</p>
-                <p class="text-xs text-gray-500 text-center mt-2">* P의 각 열(세로방향)의 합과 X₀의 합은 1이 되도록 맞추어주세요.</p>
-            </div>
 
             <!-- Run Button -->
             <div class="mt-auto">
@@ -123,7 +117,7 @@
 
         <!-- Right Panel: Results -->
         <div class="w-full md:w-7/12 p-6 flex flex-col">
-            <h2 class="text-lg font-bold text-gray-800 mb-4 border-b pb-2 border-gray-200">📈 상태 수렴 그래프</h2>
+            <h2 class="text-lg font-bold text-gray-800 mb-4 border-b pb-2 border-gray-200">📈 상태 변화 그래프</h2>
             
             <!-- Chart Canvas -->
             <div class="flex-grow relative bg-white border border-gray-100 rounded-xl shadow-inner p-4 mb-6 min-h-[300px]">
@@ -145,7 +139,7 @@
                 </div>
                 <!-- t=inf -->
                 <div class="bg-purple-50 border border-purple-200 p-4 rounded-xl shadow-sm ring-2 ring-purple-300 text-center">
-                    <div class="text-sm font-semibold text-purple-800 mb-2">수렴 상태 (X_∞)</div>
+                    <div class="text-sm font-semibold text-purple-800 mb-2">30단계 뒤 (X₃₀)</div>
                     <div id="res-tinf" class="text-gray-900 font-mono font-bold text-sm break-all">대기중...</div>
                 </div>
             </div>
@@ -158,8 +152,6 @@
         const x0Container = document.getElementById('x0-container');
         const pContainer = document.getElementById('p-container');
         const runBtn = document.getElementById('run-btn');
-        const errX0 = document.getElementById('err-x0');
-        const errP = document.getElementById('err-p');
         
         const resT1 = document.getElementById('res-t1');
         const resT2 = document.getElementById('res-t2');
@@ -168,15 +160,15 @@
         let chartInstance = null;
         let currentSize = 2;
 
-        // Default Presets (Column-Stochastic: 각 열의 합이 1이 되도록 전치됨)
+        // Default Presets (자유 입력이므로 확률이 아닌 인구수 등 다양한 값도 가능)
         const presets = {
             2: { 
-                x0: [0.5, 0.5], 
-                p: [[0.8, 0.3],   // 1열 합: 0.8+0.2=1.0, 2열 합: 0.3+0.7=1.0
+                x0: [100, 100], // 예: 초기 인구 100명씩
+                p: [[0.8, 0.3],   
                     [0.2, 0.7]] 
             },
             3: { 
-                x0: [1, 0, 0], 
+                x0: [100, 0, 0], 
                 p: [[0.6, 0.2, 0.1], 
                     [0.3, 0.5, 0.4], 
                     [0.1, 0.3, 0.5]] 
@@ -197,7 +189,7 @@
                 for (let j = 0; j < currentSize; j++) {
                     const input = document.createElement('input');
                     input.type = 'number';
-                    input.step = '0.01';
+                    input.step = '0.1'; // 자유롭게 증감 가능하도록 변경
                     input.className = 'matrix-input p-input';
                     input.dataset.row = i;
                     input.dataset.col = j;
@@ -211,7 +203,7 @@
             for (let i = 0; i < currentSize; i++) {
                 const input = document.createElement('input');
                 input.type = 'number';
-                input.step = '0.01';
+                input.step = '1';
                 input.className = 'matrix-input x0-input';
                 input.value = preset.x0[i];
                 x0Container.appendChild(input);
@@ -238,40 +230,9 @@
             return result;
         }
 
-        // 포맷팅 (열벡터 표기를 위해 전치 기호 T 사용)
+        // 포맷팅 (소수점 정리 및 전치 기호 T 사용)
         function formatVector(vec) {
-            return '[ ' + vec.map(v => v.toFixed(4)).join(',  ') + ' ]ᵀ';
-        }
-
-        function validateInputs(x0, p) {
-            let isValid = true;
-            
-            // Check X0 sum (Column Vector)
-            const x0Sum = x0.reduce((a, b) => a + b, 0);
-            if (Math.abs(x0Sum - 1.0) > 0.01) {
-                errX0.classList.remove('hidden');
-                isValid = false;
-            } else {
-                errX0.classList.add('hidden');
-            }
-
-            // Check P cols sum (Column-Stochastic)
-            let pValid = true;
-            for (let j = 0; j < currentSize; j++) {
-                let colSum = 0;
-                for (let i = 0; i < currentSize; i++) {
-                    colSum += p[i][j];
-                }
-                if (Math.abs(colSum - 1.0) > 0.01) pValid = false;
-            }
-            if (!pValid) {
-                errP.classList.remove('hidden');
-                isValid = false;
-            } else {
-                errP.classList.add('hidden');
-            }
-
-            return isValid;
+            return '[ ' + vec.map(v => v.toLocaleString(undefined, {maximumFractionDigits: 2})).join(',  ') + ' ]ᵀ';
         }
 
         function runSimulation() {
@@ -287,8 +248,7 @@
                 p[r][c] = parseFloat(inp.value) || 0;
             });
 
-            const isValid = validateInputs(x0, p);
-            if (!isValid) return; // 오류가 있으면 시뮬레이션 중단
+            // 제한 로직(validateInputs) 삭제됨. 어떤 값이든 시뮬레이션 허용.
 
             // Simulation loop
             const STEPS = 30;
@@ -340,6 +300,7 @@
                 chartInstance.destroy();
             }
 
+            // Y축의 max: 1 제한을 삭제하여 폭발/소멸 그래프도 표현 가능하도록 수정
             chartInstance = new Chart(ctx, {
                 type: 'line',
                 data: {
@@ -351,16 +312,16 @@
                     maintainAspectRatio: false,
                     scales: {
                         y: {
-                            min: 0,
-                            max: 1,
+                            // min: 0, // 음수도 표현 가능하도록 min: 0 제한도 삭제 가능 (현재는 유지)
                             ticks: {
                                 callback: function(value) {
-                                    return (value * 100).toFixed(0) + '%';
+                                    // % 기호 삭제하고 일반 쉼표 표기로 변경
+                                    return value.toLocaleString();
                                 }
                             },
                             title: {
                                 display: true,
-                                text: '확률 (비율)',
+                                text: '상태 값 (수치)',
                                 font: { weight: 'bold' }
                             }
                         },
@@ -376,7 +337,7 @@
                         tooltip: {
                             callbacks: {
                                 label: function(context) {
-                                    return `${context.dataset.label}: ${(context.parsed.y * 100).toFixed(2)}%`;
+                                    return `${context.dataset.label}: ${context.parsed.y.toLocaleString(undefined, {maximumFractionDigits: 2})}`;
                                 }
                             }
                         },
